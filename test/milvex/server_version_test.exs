@@ -111,4 +111,12 @@ defmodule Milvex.ServerVersionTest do
 
     assert :error = ServerVersion.parse("garbage")
   end
+
+  test "parses the Zilliz Cloud compatible version, defaulting the patch to 0" do
+    assert {:ok, %Version{major: 3, minor: 0, patch: 0}} =
+             ServerVersion.parse("Zilliz Cloud Vector Database(Compatible with Milvus 3.0)")
+
+    assert {:ok, %Version{major: 2, minor: 5, patch: 1}} =
+             ServerVersion.parse("Zilliz Cloud Vector Database(Compatible with Milvus 2.5.1)")
+  end
 end

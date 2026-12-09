@@ -97,11 +97,17 @@ defmodule Milvex.ServerVersion do
     )
   end
 
-  @doc "Parses the major, minor and patch version, discarding any suffix."
+  @doc """
+  Parses the first `X.Y.Z` or `X.Y` version found in the string, discarding
+  anything around it, so Zilliz Cloud strings such as
+  `"Zilliz Cloud Vector Database(Compatible with Milvus 3.0)"` also work.
+  A missing patch defaults to 0.
+  """
   @spec parse(String.t()) :: {:ok, Version.t()} | :error
   def parse(raw) when is_binary(raw) do
-    case Regex.run(~r/^v?(\d+)\.(\d+)\.(\d+)/, String.trim(raw), capture: :all_but_first) do
+    case Regex.run(~r/(\d+)\.(\d+)(?:\.(\d+))?/, raw, capture: :all_but_first) do
       [major, minor, patch] -> Version.parse("#{major}.#{minor}.#{patch}")
+      [major, minor] -> Version.parse("#{major}.#{minor}.0")
       nil -> :error
     end
   end

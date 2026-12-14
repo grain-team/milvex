@@ -392,6 +392,50 @@ defmodule Milvex.Schema.FieldTest do
     end
   end
 
+  describe "field defaults" do
+    test "leaves absent defaults unset on the wire and on read" do
+      proto = Field.scalar("active", :bool) |> Field.to_proto()
+      assert is_nil(proto.default_value)
+      assert is_nil(Field.from_proto(proto).default_value)
+    end
+
+    test "rejects incompatible, overflowing and unsupported defaults" do
+      for field <- [
+            Field.primary_key("id", :int64) |> Field.default(1),
+            Field.scalar("active", :bool, default: 1),
+            Field.scalar("age", :int8, default: 128),
+            Field.scalar("size", :int64, default: 9_223_372_036_854_775_808),
+            Field.scalar("score", :float, default: 1.0e40),
+            Field.varchar("tag", 2, default: "abc"),
+            Field.scalar("meta", :json, default: %{}),
+            Field.vector("embedding", 2) |> Field.default([1.0, 2.0])
+          ] do
+        assert {:error, %Milvex.Errors.Invalid{field: :default_value}} = Field.validate(field)
+        assert_raise Milvex.Errors.Invalid, fn -> Field.to_proto(field) end
+      end
+    end
+
+    test "preserves the typed default across protobuf encoding and decoding" do
+      for {type, value, tag} <- [
+            {:bool, false, :bool_data},
+            {:int8, -128, :int_data},
+            {:int16, 0, :int_data},
+            {:int32, 42, :int_data},
+            {:int64, 5_000_000_000, :long_data},
+            {:float, 1.5, :float_data},
+            {:double, -2.25, :double_data},
+            {:varchar, "", :string_data},
+            {:text, "hello", :string_data}
+          ] do
+        field = Field.new("value", type) |> Field.default(value)
+        proto = field |> Field.to_proto() |> FieldSchema.encode() |> FieldSchema.decode()
+
+        assert %{data: {^tag, ^value}} = proto.default_value
+        assert Field.from_proto(proto).default_value === value
+      end
+    end
+  end
+
   describe "to_proto/1" do
     test "converts basic field to proto" do
       field = Field.new("id", :int64) |> Field.set_primary_key() |> Field.auto_id()

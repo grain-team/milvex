@@ -25,6 +25,7 @@ defmodule Milvex.AlterTest do
   alias Milvex.Milvus.Proto.Milvus.GetLoadStateResponse
   alias Milvex.Milvus.Proto.Milvus.GetVersionRequest
   alias Milvex.Milvus.Proto.Milvus.GetVersionResponse
+  alias Milvex.Milvus.Proto.Schema.FieldSchema
   alias Milvex.Milvus.Proto.Schema.FunctionSchema
 
   @channel %GRPC.Channel{host: "localhost", port: 19_530}
@@ -238,6 +239,19 @@ defmodule Milvex.AlterTest do
   end
 
   describe "add_collection_field/4" do
+    test "sends an explicit false default rather than an absent default" do
+      stub_channel()
+      field = Field.scalar("active", :bool, default: false)
+
+      expect(RPC, :call, fn _, _, :add_collection_field, request, _opts ->
+        schema = FieldSchema.decode(request.schema)
+        assert %{data: {:bool_data, false}} = schema.default_value
+        {:ok, %Status{code: 0}}
+      end)
+
+      assert :ok = Milvex.add_collection_field(:fake_conn, "movies", field)
+    end
+
     test "encodes field schema and sends bytes" do
       stub_channel()
       field = Field.varchar("description", 1024, nullable: true)
@@ -271,6 +285,21 @@ defmodule Milvex.AlterTest do
   end
 
   describe "alter_collection_schema/3" do
+    test "create and field addition paths return invalid default errors before dispatch" do
+      stub_channel()
+      field = Field.scalar("active", :bool, default: "false")
+      schema = Milvex.Schema.new("movies") |> Milvex.Schema.add_field(field)
+
+      assert {:error, %Milvex.Errors.Invalid{field: :default_value}} =
+               Milvex.create_collection(:fake_conn, "movies", schema)
+
+      assert {:error, %Milvex.Errors.Invalid{field: :default_value}} =
+               Milvex.add_collection_field(:fake_conn, "movies", field)
+
+      assert {:error, %Milvex.Errors.Invalid{field: :default_value}} =
+               Milvex.alter_collection_schema(:fake_conn, "movies", add_fields: [field])
+    end
+
     test "builds add_request with field_infos for :add_fields" do
       stub_channel()
       field = Field.varchar("description", 1024, nullable: true)

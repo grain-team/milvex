@@ -2044,6 +2044,7 @@ defmodule Milvex do
     schema_proto = Schema.to_proto(schema)
     {:ok, CollectionSchema.encode(schema_proto)}
   rescue
+    e in Invalid -> {:error, e}
     e -> {:error, Invalid.exception(field: :schema, message: "Failed to encode: #{inspect(e)}")}
   end
 
@@ -2214,6 +2215,9 @@ defmodule Milvex do
     proto = Schema.Field.to_proto(field)
     {:ok, FieldSchema.encode(proto)}
   rescue
+    e in Invalid ->
+      {:error, e}
+
     e in [Protobuf.EncodeError] ->
       {:error, Invalid.exception(field: :schema, message: Exception.message(e))}
   end
@@ -2244,6 +2248,8 @@ defmodule Milvex do
                "or :drop_fields"
          )}
     end
+  rescue
+    e in Invalid -> {:error, e}
   end
 
   defp has_adds?(opts) do

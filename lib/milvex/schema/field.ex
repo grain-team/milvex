@@ -760,47 +760,48 @@ defmodule Milvex.Schema.Field do
   end
 
   defp encode_default(%{data_type: type, default_value: value} = field) do
-    tag =
-      case type do
-        :bool when is_boolean(value) ->
-          :bool_data
+    case default_tag(field) do
+      nil ->
+        {:error, invalid_error(:default_value, "invalid default for #{type} field #{field.name}")}
 
-        :int8 when value in -128..127 ->
-          :int_data
-
-        :int16 when value in -32_768..32_767 ->
-          :int_data
-
-        :int32 when value in -2_147_483_648..2_147_483_647 ->
-          :int_data
-
-        :int64 when value in -9_223_372_036_854_775_808..9_223_372_036_854_775_807 ->
-          :long_data
-
-        :float when is_number(value) and abs(value) <= 3.4028234663852886e38 ->
-          :float_data
-
-        :double when is_number(value) and abs(value) <= 1.7976931348623157e308 ->
-          :double_data
-
-        :varchar
-        when is_binary(value) and
-               (is_nil(field.max_length) or byte_size(value) <= field.max_length) ->
-          :string_data
-
-        :text when is_binary(value) ->
-          :string_data
-
-        _ ->
-          nil
-      end
-
-    if tag do
-      {:ok, %ValueField{data: {tag, value}}}
-    else
-      {:error, invalid_error(:default_value, "invalid default for #{type} field #{field.name}")}
+      tag ->
+        {:ok, %ValueField{data: {tag, value}}}
     end
   end
+
+  defp default_tag(%{data_type: :bool, default_value: value}) when is_boolean(value),
+    do: :bool_data
+
+  defp default_tag(%{data_type: :int8, default_value: value}) when value in -128..127,
+    do: :int_data
+
+  defp default_tag(%{data_type: :int16, default_value: value}) when value in -32_768..32_767,
+    do: :int_data
+
+  defp default_tag(%{data_type: :int32, default_value: value})
+       when value in -2_147_483_648..2_147_483_647,
+       do: :int_data
+
+  defp default_tag(%{data_type: :int64, default_value: value})
+       when value in -9_223_372_036_854_775_808..9_223_372_036_854_775_807,
+       do: :long_data
+
+  defp default_tag(%{data_type: :float, default_value: value})
+       when is_number(value) and abs(value) <= 3.402_823_466_385_288_6e38,
+       do: :float_data
+
+  defp default_tag(%{data_type: :double, default_value: value})
+       when is_number(value) and abs(value) <= 1.797_693_134_862_315_7e308,
+       do: :double_data
+
+  defp default_tag(%{data_type: :varchar, default_value: value, max_length: max_length})
+       when is_binary(value) and (is_nil(max_length) or byte_size(value) <= max_length),
+       do: :string_data
+
+  defp default_tag(%{data_type: :text, default_value: value}) when is_binary(value),
+    do: :string_data
+
+  defp default_tag(_), do: nil
 
   defp decode_default(%ValueField{data: {_, value}}), do: value
   defp decode_default(_), do: nil

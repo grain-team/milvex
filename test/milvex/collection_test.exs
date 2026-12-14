@@ -4,6 +4,32 @@ defmodule Milvex.CollectionTest do
   alias Milvex.Collection
   alias Milvex.Collection.Dsl.Field
 
+  test "dynamic declarations require collection opt-in in the DSL" do
+    warning =
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        Code.compile_quoted(
+          quote do
+            defmodule MissingDynamicOptIn do
+              use Milvex.Collection
+
+              collection do
+                name "movies"
+
+                fields do
+                  primary_key :id, :int64
+                  varchar :category, 256, dynamic: true
+                  vector :embedding, 4
+                end
+              end
+            end
+          end
+        )
+      end)
+
+    assert warning =~ "Dynamic fields require enable_dynamic_field true"
+    assert_raise Milvex.Errors.Invalid, fn -> Collection.to_proto(MissingDynamicOptIn) end
+  end
+
   defmodule BasicCollection do
     use Milvex.Collection
 

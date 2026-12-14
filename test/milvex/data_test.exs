@@ -591,6 +591,7 @@ defmodule Milvex.DataTest do
       schema =
         Schema.build!(
           name: "test_is_dynamic",
+          enable_dynamic_field: true,
           fields: [
             Field.primary_key("id", :int64, auto_id: true),
             Field.varchar("title", 256),
@@ -616,6 +617,7 @@ defmodule Milvex.DataTest do
       schema =
         Schema.build!(
           name: "test_is_dynamic_cols",
+          enable_dynamic_field: true,
           fields: [
             Field.primary_key("id", :int64, auto_id: true),
             Field.varchar("title", 256),
@@ -646,6 +648,7 @@ defmodule Milvex.DataTest do
       schema =
         Schema.build!(
           name: "test_is_dynamic_proto",
+          enable_dynamic_field: true,
           fields: [
             Field.primary_key("id", :int64, auto_id: true),
             Field.varchar("title", 256),
@@ -675,6 +678,7 @@ defmodule Milvex.DataTest do
       schema =
         Schema.build!(
           name: "test_not_required",
+          enable_dynamic_field: true,
           fields: [
             Field.primary_key("id", :int64, auto_id: true),
             Field.varchar("title", 256),
@@ -696,6 +700,7 @@ defmodule Milvex.DataTest do
       schema =
         Schema.build!(
           name: "test_multi_dynamic",
+          enable_dynamic_field: true,
           fields: [
             Field.primary_key("id", :int64, auto_id: true),
             Field.varchar("title", 256),

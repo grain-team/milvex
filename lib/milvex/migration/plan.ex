@@ -133,11 +133,12 @@ defmodule Milvex.Migration.Plan do
 
   defp field_ops(name, expected, live, ver) do
     expected_fields = Map.new(expected.fields, &{&1.name, &1})
-    live_fields = Map.new(live.fields, &{&1.name, &1})
+    live_fields = Map.new(Enum.reject(live.fields, & &1.is_dynamic), &{&1.name, &1})
 
     add_ops =
       expected_fields
       |> Map.drop(Map.keys(live_fields))
+      |> Enum.reject(fn {_, field} -> field.is_dynamic end)
       |> Enum.map(fn {_, field} -> classify_add_field(name, field, ver) end)
 
     drop_ops =
@@ -203,6 +204,13 @@ defmodule Milvex.Migration.Plan do
       _ ->
         Operation.build(:drop_field, :destructive, name, %{field_name: field_name}, ver)
     end
+  end
+
+  defp classify_field_diff(name, %Field{is_dynamic: true} = expected, live, ver) do
+    reason =
+      "field '#{expected.name}' is a physical column; migrate its data before using a dynamic key"
+
+    [impossible_field_change(name, expected, live, ver, reason)]
   end
 
   defp classify_field_diff(name, expected, live, ver) do
@@ -561,7 +569,9 @@ defmodule Milvex.Migration.Plan do
   defp description_ops(name, expected, live, ver) do
     live_index = Map.new(live.fields, &{&1.name, &1})
 
-    Enum.flat_map(expected.fields, &description_op_for(&1, live_index, name, ver))
+    expected.fields
+    |> Enum.reject(& &1.is_dynamic)
+    |> Enum.flat_map(&description_op_for(&1, live_index, name, ver))
   end
 
   defp description_op_for(%Field{} = expected, live_index, name, ver) do

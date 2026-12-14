@@ -27,14 +27,21 @@ defmodule Milvex.Collection.Verifiers.ValidateDynamicField do
     fields = Spark.Dsl.Extension.get_entities(dsl_state, [:collection, :fields])
     module = Spark.Dsl.Verifier.get_persisted(dsl_state, :module)
 
-    errors =
-      fields
-      |> Enum.filter(&Map.get(&1, :dynamic, false))
-      |> Enum.flat_map(&validate_dynamic_field(&1, module))
+    dynamic = Enum.filter(fields, & &1.dynamic)
+    enabled = Spark.Dsl.Extension.get_opt(dsl_state, [:collection], :enable_dynamic_field, false)
 
-    case errors do
-      [] -> :ok
-      [first | _] -> {:error, first}
+    if dynamic != [] and not enabled do
+      {:error,
+       Spark.Error.DslError.exception(
+         message: "Dynamic fields require enable_dynamic_field true",
+         path: [:collection, :enable_dynamic_field],
+         module: module
+       )}
+    else
+      case Enum.flat_map(dynamic, &validate_dynamic_field(&1, module)) do
+        [] -> :ok
+        [first | _] -> {:error, first}
+      end
     end
   end
 

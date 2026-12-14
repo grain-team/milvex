@@ -1265,6 +1265,23 @@ defmodule Milvex.Migration.PlanTest do
   end
 
   describe "field_diff/2" do
+    test "does not add dynamic keys or drop the server's $meta column" do
+      schema = default_live_schema() |> Schema.enable_dynamic_field()
+      expected = Schema.add_field(schema, Field.scalar("rating", :int32, dynamic: true))
+      live = Schema.add_field(schema, Field.scalar("$meta", :json, dynamic: true))
+
+      assert Plan.field_diff(expected, live) == []
+    end
+
+    test "a pre-existing static column cannot be migrated to a dynamic key by dropping it" do
+      schema = default_live_schema() |> Schema.enable_dynamic_field()
+      expected = Schema.add_field(schema, Field.scalar("rating", :int32, dynamic: true))
+      live = Schema.add_field(schema, Field.scalar("rating", :int32))
+
+      assert [%Operation{kind: :alter_field, category: :impossible}] =
+               Plan.field_diff(expected, live)
+    end
+
     test "returns [] when expected and live schemas are identical" do
       schema = default_live_schema()
       assert Plan.field_diff(schema, schema) == []

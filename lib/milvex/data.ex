@@ -74,7 +74,8 @@ defmodule Milvex.Data do
   def from_rows(rows, %Schema{} = schema, opts) when is_list(rows) do
     partial_update = Keyword.get(opts, :partial_update, false)
 
-    with :ok <- validate_rows(rows, schema, partial_update) do
+    with :ok <- Schema.validate_dynamic_fields(schema),
+         :ok <- validate_rows(rows, schema, partial_update) do
       columns = transpose_rows_to_columns(rows, schema, partial_update)
       num_rows = length(rows)
 
@@ -111,12 +112,12 @@ defmodule Milvex.Data do
   def from_columns(columns, %Schema{} = schema) when is_map(columns) do
     columns = normalize_column_keys(columns)
 
-    with :ok <- validate_columns(columns, schema) do
+    with :ok <- Schema.validate_dynamic_fields(schema),
+         :ok <- validate_columns(columns, schema) do
       num_rows = get_column_length(columns)
-      has_dynamic_fields = schema.enable_dynamic_field or has_dynamic_schema_fields?(schema)
 
       columns =
-        if has_dynamic_fields do
+        if schema.enable_dynamic_field do
           separate_dynamic_columns(columns, schema)
         else
           columns
@@ -161,9 +162,7 @@ defmodule Milvex.Data do
         FieldData.to_proto(field.name, values, field)
       end)
 
-    has_dynamic_support = schema.enable_dynamic_field or has_dynamic_schema_fields?(schema)
-
-    case {has_dynamic_support, Map.get(fields, "$meta")} do
+    case {schema.enable_dynamic_field, Map.get(fields, "$meta")} do
       {true, dynamic_values} when dynamic_values != nil ->
         dynamic_field_data = FieldData.to_proto_dynamic("$meta", dynamic_values)
         schema_field_data ++ [dynamic_field_data]
@@ -220,10 +219,7 @@ defmodule Milvex.Data do
       end)
       |> Map.new(fn {k, v} -> {k, Enum.reverse(v)} end)
 
-    has_dynamic_fields =
-      schema.enable_dynamic_field or MapSet.size(dynamic_schema_field_names) > 0
-
-    if has_dynamic_fields do
+    if schema.enable_dynamic_field do
       add_dynamic_fields(columns, rows, all_static_field_names, dynamic_schema_field_names)
     else
       columns
@@ -469,10 +465,6 @@ defmodule Milvex.Data do
     |> Enum.filter(& &1.is_dynamic)
     |> Enum.map(& &1.name)
     |> MapSet.new()
-  end
-
-  defp has_dynamic_schema_fields?(schema) do
-    Enum.any?(schema.fields, & &1.is_dynamic)
   end
 
   defp get_column_length(columns) when map_size(columns) == 0, do: 0

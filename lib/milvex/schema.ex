@@ -207,6 +207,7 @@ defmodule Milvex.Schema do
          :ok <- validate_has_fields(schema),
          :ok <- validate_primary_key(schema),
          :ok <- validate_unique_field_names(schema),
+         :ok <- validate_dynamic_fields(schema),
          :ok <- validate_all_fields(schema),
          :ok <- validate_functions(schema) do
       {:ok, schema}
@@ -273,6 +274,22 @@ defmodule Milvex.Schema do
     else
       {:error,
        invalid_error(:fields, "duplicate field names: #{Enum.join(Enum.uniq(duplicates), ", ")}")}
+    end
+  end
+
+  @doc false
+  @spec validate_dynamic_fields(t()) :: :ok | {:error, Milvex.Error.t()}
+  def validate_dynamic_fields(%__MODULE__{fields: fields, enable_dynamic_field: enabled}) do
+    cond do
+      not enabled and Enum.any?(fields, & &1.is_dynamic) ->
+        {:error,
+         invalid_error(:enable_dynamic_field, "dynamic fields require enable_dynamic_field: true")}
+
+      Enum.any?(fields, &(&1.is_dynamic and &1.is_primary_key)) ->
+        {:error, invalid_error(:is_dynamic, "primary keys cannot be dynamic")}
+
+      true ->
+        :ok
     end
   end
 
@@ -353,12 +370,17 @@ defmodule Milvex.Schema do
   Converts the schema to a protobuf CollectionSchema struct.
 
   Splits fields into regular fields and struct_array_fields as required
-  by the Milvus proto schema.
+  by the Milvus proto schema. Dynamic keys belong in `$meta`, not in the
+  collection's physical field list.
   """
   @spec to_proto(t()) :: CollectionSchema.t()
   def to_proto(%__MODULE__{} = schema) do
+    with {:error, error} <- validate_dynamic_fields(schema), do: raise(error)
+
     {regular_fields, struct_array_fields} =
-      Enum.split_with(schema.fields, fn f -> f.data_type != :array_of_struct end)
+      schema.fields
+      |> Enum.reject(& &1.is_dynamic)
+      |> Enum.split_with(&(&1.data_type != :array_of_struct))
 
     %CollectionSchema{
       name: schema.name,

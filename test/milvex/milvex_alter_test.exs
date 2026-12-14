@@ -285,6 +285,17 @@ defmodule Milvex.AlterTest do
   end
 
   describe "alter_collection_schema/3" do
+    test "dynamic keys cannot be added as physical fields" do
+      stub_channel()
+      field = Field.varchar("category", 256, dynamic: true)
+
+      assert {:error, %Milvex.Errors.Invalid{field: :is_dynamic}} =
+               Milvex.add_collection_field(:fake_conn, "movies", field)
+
+      assert {:error, %Milvex.Errors.Invalid{field: :is_dynamic}} =
+               Milvex.alter_collection_schema(:fake_conn, "movies", add_fields: [field])
+    end
+
     test "create and field addition paths return invalid default errors before dispatch" do
       stub_channel()
       field = Field.scalar("active", :bool, default: "false")

@@ -2211,8 +2211,16 @@ defmodule Milvex do
     end)
   end
 
+  defp physical_field_schema(%Schema.Field{is_dynamic: true}) do
+    raise Invalid,
+      field: :is_dynamic,
+      message: "dynamic keys belong in $meta, not physical columns"
+  end
+
+  defp physical_field_schema(field), do: Schema.Field.to_proto(field)
+
   defp encode_field_schema(%Schema.Field{} = field) do
-    proto = Schema.Field.to_proto(field)
+    proto = physical_field_schema(field)
     {:ok, FieldSchema.encode(proto)}
   rescue
     e in Invalid ->
@@ -2266,7 +2274,7 @@ defmodule Milvex do
       opts
       |> Keyword.get(:add_fields, [])
       |> Enum.map(fn %Schema.Field{} = field ->
-        %AlterCollectionSchemaFieldInfo{field_schema: Schema.Field.to_proto(field)}
+        %AlterCollectionSchemaFieldInfo{field_schema: physical_field_schema(field)}
       end)
 
     func_schemas =

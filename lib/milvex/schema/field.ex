@@ -249,7 +249,8 @@ defmodule Milvex.Schema.Field do
   Marks the field as a dynamic field.
 
   Only valid for scalar types: bool, int8, int16, int32, int64, float, double, text, varchar, json.
-  Dynamic fields allow storing data that may not be strictly typed at the schema level.
+  Requires `enable_dynamic_field: true` on the collection. Dynamic values are
+  stored in `$meta` rather than declared as physical columns.
 
   ## Examples
 

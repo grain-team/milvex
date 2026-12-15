@@ -2044,6 +2044,7 @@ defmodule Milvex do
     schema_proto = Schema.to_proto(schema)
     {:ok, CollectionSchema.encode(schema_proto)}
   rescue
+    e in Invalid -> {:error, e}
     e -> {:error, Invalid.exception(field: :schema, message: "Failed to encode: #{inspect(e)}")}
   end
 
@@ -2210,10 +2211,21 @@ defmodule Milvex do
     end)
   end
 
+  defp physical_field_schema(%Schema.Field{is_dynamic: true}) do
+    raise Invalid,
+      field: :is_dynamic,
+      message: "dynamic keys belong in $meta, not physical columns"
+  end
+
+  defp physical_field_schema(field), do: Schema.Field.to_proto(field)
+
   defp encode_field_schema(%Schema.Field{} = field) do
-    proto = Schema.Field.to_proto(field)
+    proto = physical_field_schema(field)
     {:ok, FieldSchema.encode(proto)}
   rescue
+    e in Invalid ->
+      {:error, e}
+
     e in [Protobuf.EncodeError] ->
       {:error, Invalid.exception(field: :schema, message: Exception.message(e))}
   end
@@ -2244,6 +2256,8 @@ defmodule Milvex do
                "or :drop_fields"
          )}
     end
+  rescue
+    e in Invalid -> {:error, e}
   end
 
   defp has_adds?(opts) do
@@ -2260,7 +2274,7 @@ defmodule Milvex do
       opts
       |> Keyword.get(:add_fields, [])
       |> Enum.map(fn %Schema.Field{} = field ->
-        %AlterCollectionSchemaFieldInfo{field_schema: Schema.Field.to_proto(field)}
+        %AlterCollectionSchemaFieldInfo{field_schema: physical_field_schema(field)}
       end)
 
     func_schemas =

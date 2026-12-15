@@ -25,6 +25,7 @@ defmodule Milvex.Schema.MigrationTest do
   end
 
   describe "verify_schema!/4 - mismatch deduplication" do
+    @tag :capture_log
     test "field with multiple property changes appears only once in :mismatches" do
       live_schema = %Schema{
         name: "movies",

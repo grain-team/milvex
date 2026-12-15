@@ -5,6 +5,62 @@ defmodule Milvex.SchemaTest do
   alias Milvex.Schema
   alias Milvex.Schema.Field
 
+  test "dynamic declarations require explicit collection opt-in even for raw schemas" do
+    fields = [Field.primary_key("id", :int64), Field.scalar("rating", :int32, dynamic: true)]
+    schema = Schema.new("movies") |> Schema.add_fields(fields)
+
+    assert {:error, %Milvex.Errors.Invalid{field: :enable_dynamic_field}} =
+             Schema.build(name: "movies", fields: fields)
+
+    assert_raise Milvex.Errors.Invalid, fn -> Schema.to_proto(schema) end
+
+    assert {:error, %Milvex.Errors.Invalid{field: :enable_dynamic_field}} =
+             Milvex.Data.from_rows([%{id: 1, rating: 5}], schema)
+
+    assert {:error, %Milvex.Errors.Invalid{field: :enable_dynamic_field}} =
+             Milvex.Data.from_columns(%{id: [1], rating: [5]}, schema)
+  end
+
+  test "a primary key cannot be routed to $meta" do
+    field = Field.primary_key("id", :int64) |> Field.dynamic()
+    schema = Schema.new("movies") |> Schema.add_field(field) |> Schema.enable_dynamic_field()
+
+    assert {:error, %Milvex.Errors.Invalid{field: :is_dynamic}} = Schema.validate(schema)
+    assert_raise Milvex.Errors.Invalid, fn -> Schema.to_proto(schema) end
+  end
+
+  test "partition and clustering keys cannot be routed to $meta" do
+    for key <- [
+          Field.partition_key(Field.varchar("tenant", 64)),
+          Field.clustering_key(Field.scalar("score", :int64))
+        ] do
+      schema =
+        Schema.new("movies")
+        |> Schema.enable_dynamic_field()
+        |> Schema.add_fields([Field.primary_key("id", :int64), Field.dynamic(key)])
+
+      assert {:error, %Milvex.Errors.Invalid{field: :is_dynamic}} = Schema.validate(schema)
+      assert_raise Milvex.Errors.Invalid, fn -> Schema.to_proto(schema) end
+    end
+  end
+
+  test "dynamic keys stay in $meta after the creation schema is decoded" do
+    schema =
+      Schema.build!(
+        name: "movies",
+        enable_dynamic_field: true,
+        fields: [Field.primary_key("id", :int64), Field.scalar("rating", :int32, dynamic: true)]
+      )
+
+    proto = schema |> Schema.to_proto() |> CollectionSchema.encode() |> CollectionSchema.decode()
+    assert proto.enable_dynamic_field
+    assert [%{name: "id"}] = proto.fields
+
+    restored = Schema.from_proto(proto)
+    data = Milvex.Data.from_rows!([%{id: 1, rating: 5}], restored)
+    assert Milvex.Data.get_field(data, "$meta") == [%{"rating" => 5}]
+  end
+
   describe "new/1" do
     test "creates a schema with name" do
       schema = Schema.new("movies")
@@ -286,6 +342,30 @@ defmodule Milvex.SchemaTest do
       assert error.field == :functions
       assert error.message =~ "missing output fields"
       assert error.message =~ "sparse"
+    end
+
+    test "functions can only reference physical fields, not dynamic inputs or outputs" do
+      schema =
+        Schema.new("docs")
+        |> Schema.enable_dynamic_field()
+        |> Schema.add_fields([
+          Field.primary_key("id", :int64),
+          Field.varchar("content", 2048, enable_analyzer: true),
+          Field.sparse_vector("sparse"),
+          Field.varchar("extra", 256, dynamic: true, enable_analyzer: true)
+        ])
+
+      for {input, output} <- [{"extra", "sparse"}, {"content", "extra"}] do
+        func = Milvex.Function.bm25("bm25_fn", input: input, output: output)
+        invalid = Schema.add_function(schema, func)
+
+        assert {:error, %Milvex.Errors.Invalid{field: :functions}} = Schema.validate(invalid)
+        assert_raise Milvex.Errors.Invalid, fn -> Schema.to_proto(invalid) end
+      end
+
+      func = Milvex.Function.bm25("bm25_fn", input: "content", output: "sparse")
+      assert {:ok, valid} = Schema.validate(Schema.add_function(schema, func))
+      assert [%{name: "bm25_fn"}] = Schema.to_proto(valid).functions
     end
 
     test "accepts valid BM25 function configuration" do

@@ -207,6 +207,7 @@ defmodule Milvex.Schema do
          :ok <- validate_has_fields(schema),
          :ok <- validate_primary_key(schema),
          :ok <- validate_unique_field_names(schema),
+         :ok <- validate_dynamic_fields(schema),
          :ok <- validate_all_fields(schema),
          :ok <- validate_functions(schema) do
       {:ok, schema}
@@ -274,6 +275,35 @@ defmodule Milvex.Schema do
       {:error,
        invalid_error(:fields, "duplicate field names: #{Enum.join(Enum.uniq(duplicates), ", ")}")}
     end
+  end
+
+  @doc false
+  @spec validate_dynamic_fields(t()) :: :ok | {:error, Milvex.Error.t()}
+  def validate_dynamic_fields(%__MODULE__{} = schema) do
+    dynamic = Enum.filter(schema.fields, & &1.is_dynamic)
+
+    cond do
+      not schema.enable_dynamic_field and dynamic != [] ->
+        {:error,
+         invalid_error(:enable_dynamic_field, "dynamic fields require enable_dynamic_field: true")}
+
+      Enum.any?(dynamic, & &1.is_primary_key) ->
+        {:error, invalid_error(:is_dynamic, "primary keys cannot be dynamic")}
+
+      Enum.any?(dynamic, &(&1.is_partition_key or &1.is_clustering_key)) ->
+        {:error, invalid_error(:is_dynamic, "partition and clustering keys cannot be dynamic")}
+
+      field = Enum.find(dynamic, &function_field?(&1.name, schema.functions)) ->
+        {:error,
+         invalid_error(:functions, "functions cannot reference dynamic field '#{field.name}'")}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp function_field?(name, functions) do
+    Enum.any?(functions, &(name in &1.input_field_names or name in &1.output_field_names))
   end
 
   defp validate_all_fields(%{fields: fields}) do
@@ -353,12 +383,17 @@ defmodule Milvex.Schema do
   Converts the schema to a protobuf CollectionSchema struct.
 
   Splits fields into regular fields and struct_array_fields as required
-  by the Milvus proto schema.
+  by the Milvus proto schema. Dynamic keys belong in `$meta`, not in the
+  collection's physical field list.
   """
   @spec to_proto(t()) :: CollectionSchema.t()
   def to_proto(%__MODULE__{} = schema) do
+    with {:error, error} <- validate_dynamic_fields(schema), do: raise(error)
+
     {regular_fields, struct_array_fields} =
-      Enum.split_with(schema.fields, fn f -> f.data_type != :array_of_struct end)
+      schema.fields
+      |> Enum.reject(& &1.is_dynamic)
+      |> Enum.split_with(&(&1.data_type != :array_of_struct))
 
     %CollectionSchema{
       name: schema.name,

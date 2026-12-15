@@ -25,6 +25,7 @@ defmodule Milvex.Schema.Field do
   alias Milvex.Milvus.Proto.Common.KeyValuePair
   alias Milvex.Milvus.Proto.Schema.FieldSchema
   alias Milvex.Milvus.Proto.Schema.StructArrayFieldSchema
+  alias Milvex.Milvus.Proto.Schema.ValueField
 
   @scalar_types [
     :bool,
@@ -227,7 +228,8 @@ defmodule Milvex.Schema.Field do
   end
 
   @doc """
-  Sets a default value for the field.
+  Sets a default for a boolean, integer, floating-point, varchar or text field.
+  `nil` clears the default. Values are checked during validation and serialization.
   """
   @spec default(t(), term()) :: t()
   def default(%__MODULE__{} = field, value) do
@@ -247,7 +249,8 @@ defmodule Milvex.Schema.Field do
   Marks the field as a dynamic field.
 
   Only valid for scalar types: bool, int8, int16, int32, int64, float, double, text, varchar, json.
-  Dynamic fields allow storing data that may not be strictly typed at the schema level.
+  Requires `enable_dynamic_field: true` on the collection. Dynamic values are
+  stored in `$meta` rather than declared as physical columns.
 
   ## Examples
 
@@ -373,11 +376,7 @@ defmodule Milvex.Schema.Field do
         field
       end
 
-    if default_val = Keyword.get(opts, :default) do
-      default(field, default_val)
-    else
-      field
-    end
+    default(field, opts[:default])
   end
 
   @doc """
@@ -407,11 +406,7 @@ defmodule Milvex.Schema.Field do
         field
       end
 
-    if default_val = Keyword.get(opts, :default) do
-      default(field, default_val)
-    else
-      field
-    end
+    default(field, opts[:default])
   end
 
   @doc """
@@ -422,7 +417,6 @@ defmodule Milvex.Schema.Field do
   ## Options
     - `:nullable` - Allow null values (default: false)
     - `:description` - Field description
-    - `:default` - Default value
 
   ## Examples
 
@@ -442,11 +436,7 @@ defmodule Milvex.Schema.Field do
         field
       end
 
-    if default_val = Keyword.get(opts, :default) do
-      default(field, default_val)
-    else
-      field
-    end
+    default(field, opts[:default])
   end
 
   @doc """
@@ -551,7 +541,8 @@ defmodule Milvex.Schema.Field do
          :ok <- validate_varchar_length(field),
          :ok <- validate_array_config(field),
          :ok <- validate_primary_key(field),
-         :ok <- validate_dynamic_field(field) do
+         :ok <- validate_dynamic_field(field),
+         {:ok, _} <- encode_default(field) do
       {:ok, field}
     end
   end
@@ -718,6 +709,7 @@ defmodule Milvex.Schema.Field do
       is_primary_key: field.is_primary_key,
       autoID: field.auto_id,
       type_params: build_type_params(field),
+      default_value: encode_default!(field),
       nullable: field.nullable,
       is_partition_key: field.is_partition_key,
       is_clustering_key: field.is_clustering_key,
@@ -743,6 +735,7 @@ defmodule Milvex.Schema.Field do
       dimension: type_params[:dim],
       max_length: type_params[:max_length],
       max_capacity: type_params[:max_capacity],
+      default_value: decode_default(proto.default_value),
       nullable: proto.nullable,
       is_partition_key: proto.is_partition_key,
       is_clustering_key: proto.is_clustering_key,
@@ -752,6 +745,66 @@ defmodule Milvex.Schema.Field do
         if(proto.element_type != :None, do: data_type_from_proto(proto.element_type), else: nil)
     }
   end
+
+  defp encode_default!(field) do
+    case encode_default(field) do
+      {:ok, default} -> default
+      {:error, error} -> raise error
+    end
+  end
+
+  defp encode_default(%{default_value: nil}), do: {:ok, nil}
+
+  defp encode_default(%{is_primary_key: true}) do
+    {:error, invalid_error(:default_value, "primary keys cannot have a default")}
+  end
+
+  defp encode_default(%{data_type: type, default_value: value} = field) do
+    case default_tag(field) do
+      nil ->
+        {:error, invalid_error(:default_value, "invalid default for #{type} field #{field.name}")}
+
+      tag ->
+        {:ok, %ValueField{data: {tag, value}}}
+    end
+  end
+
+  defp default_tag(%{data_type: :bool, default_value: value}) when is_boolean(value),
+    do: :bool_data
+
+  defp default_tag(%{data_type: :int8, default_value: value}) when value in -128..127,
+    do: :int_data
+
+  defp default_tag(%{data_type: :int16, default_value: value}) when value in -32_768..32_767,
+    do: :int_data
+
+  defp default_tag(%{data_type: :int32, default_value: value})
+       when value in -2_147_483_648..2_147_483_647,
+       do: :int_data
+
+  defp default_tag(%{data_type: :int64, default_value: value})
+       when value in -9_223_372_036_854_775_808..9_223_372_036_854_775_807,
+       do: :long_data
+
+  defp default_tag(%{data_type: :float, default_value: value})
+       when is_number(value) and abs(value) <= 3.402_823_466_385_288_6e38,
+       do: :float_data
+
+  defp default_tag(%{data_type: :double, default_value: value})
+       when is_number(value) and abs(value) <= 1.797_693_134_862_315_7e308,
+       do: :double_data
+
+  defp default_tag(%{data_type: :varchar, default_value: value, max_length: max_length})
+       when is_binary(value) and (is_nil(max_length) or byte_size(value) <= max_length),
+       do: :string_data
+
+  defp default_tag(%{data_type: :text, default_value: value}) when is_binary(value),
+    do: :string_data
+
+  defp default_tag(_), do: nil
+
+  defp decode_default(%ValueField{data: {_, value}}), do: value
+  defp decode_default(_), do: nil
 
   defp build_type_params(field) do
     []

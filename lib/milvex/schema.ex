@@ -279,18 +279,31 @@ defmodule Milvex.Schema do
 
   @doc false
   @spec validate_dynamic_fields(t()) :: :ok | {:error, Milvex.Error.t()}
-  def validate_dynamic_fields(%__MODULE__{fields: fields, enable_dynamic_field: enabled}) do
+  def validate_dynamic_fields(%__MODULE__{} = schema) do
+    dynamic = Enum.filter(schema.fields, & &1.is_dynamic)
+
     cond do
-      not enabled and Enum.any?(fields, & &1.is_dynamic) ->
+      not schema.enable_dynamic_field and dynamic != [] ->
         {:error,
          invalid_error(:enable_dynamic_field, "dynamic fields require enable_dynamic_field: true")}
 
-      Enum.any?(fields, &(&1.is_dynamic and &1.is_primary_key)) ->
+      Enum.any?(dynamic, & &1.is_primary_key) ->
         {:error, invalid_error(:is_dynamic, "primary keys cannot be dynamic")}
+
+      Enum.any?(dynamic, &(&1.is_partition_key or &1.is_clustering_key)) ->
+        {:error, invalid_error(:is_dynamic, "partition and clustering keys cannot be dynamic")}
+
+      field = Enum.find(dynamic, &function_field?(&1.name, schema.functions)) ->
+        {:error,
+         invalid_error(:functions, "functions cannot reference dynamic field '#{field.name}'")}
 
       true ->
         :ok
     end
+  end
+
+  defp function_field?(name, functions) do
+    Enum.any?(functions, &(name in &1.input_field_names or name in &1.output_field_names))
   end
 
   defp validate_all_fields(%{fields: fields}) do
